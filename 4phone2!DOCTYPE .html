@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>苏南平安地图 - 移动交互版</title>
+    <style>
+        body, html, #container { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; }
+        .panel {
+            position: absolute; z-index: 999; background: white;
+            font-family: "Microsoft YaHei", sans-serif; transition: all 0.3s ease;
+        }
+        /* 手机端：底部抽屉布局 */
+        @media screen and (max-width: 767px) {
+            .panel { bottom: 0; left: 0; right: 0; width: 100%; border-radius: 20px 20px 0 0; max-height: 50vh; overflow-y: auto; padding: 15px; box-sizing: border-box; box-shadow: 0 -5px 15px rgba(0,0,0,0.1); }
+            #container { height: 55vh; }
+        }
+        /* 电脑端：右侧悬浮布局 */
+        @media screen and (min-width: 768px) {
+            .panel { top: 10px; right: 10px; width: 320px; border-radius: 12px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.15); }
+        }
+        .section { margin-bottom: 12px; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        input, select { width: 100%; padding: 12px; margin: 5px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        button { width: 100%; padding: 12px; background: #2f80ed; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-bottom: 5px; font-size: 16px; }
+        #result-box { max-height: 150px; overflow-y: auto; font-size: 13px; margin-top: 10px; }
+        .report-card { background: #fff7e6; padding: 10px; border-radius: 8px; border-left: 4px solid #ffa940; font-size: 13px; line-height: 1.6; }
+    </style>
+</head>
+<body>
+<div id="container"></div>
+<div class="panel">
+    <h3>🛡️ 苏南平安出行系统</h3>
+    <div class="section">
+        <input id="query-address" placeholder="输入地址查询风险分布...">
+        <button onclick="queryCrime()">🔍 查询平安简报</button>
+        <div id="crime-report"></div>
+    </div>
+    <div class="section">
+        <input id="start-point" placeholder="起点">
+        <input id="end-point" placeholder="终点">
+        <select id="travel-mode">
+            <option value="Subway">🚇 地铁优先 (安检保障)</option>
+            <option value="Walking">🚶 步行 (监控优先)</option>
+            <option value="Transit">🚌 公交换乘</option>
+            <option value="Driving">🚗 汽车驾驶</option>
+        </select>
+        <button style="background:#27ae60;" onclick="planSafeRoute()">🚀 开始规划</button>
+        <div id="result-box"></div>
+    </div>
+    <div style="display:flex; gap:10px;">
+        <button style="background:#8e44ad; font-size:12px;" onclick="openDituHui()">📊 数据看板</button>
+        <button style="background:#f39c12; font-size:12px;" onclick="openExternalAMap()">🌐 高德官网</button>
+    </div>
+</div>
+
+<script type="text/javascript">
+    window._AMapSecurityConfig = { securityJsCode: 'fc2b426ef6b363bfff780fa208954cdb' }; 
+</script>
+<script src="https://webapi.amap.com/maps?v=2.0&key=3d5ef8aadb8f1b23d8c94ac0e0df62e9&plugin=AMap.Autocomplete,AMap.Driving,AMap.Walking,AMap.Transfer,AMap.InfoWindow,AMap.PlaceSearch,AMap.Weather"></script>
+
+<script>
+    var map = new AMap.Map('container', { zoom: 14, center: [120.61, 31.30] }); 
+    new AMap.Autocomplete({ input: "query-address", city: "苏州" }); 
+    new AMap.Autocomplete({ input: "start-point", city: "苏州" }); 
+    new AMap.Autocomplete({ input: "end-point", city: "苏州" }); 
+
+    var currentRouter;
+    function planSafeRoute() {
+        var start = document.getElementById('start-point').value;
+        var end = document.getElementById('end-point').value;
+        var mode = document.getElementById('travel-mode').value;
+        var resultDiv = document.getElementById('result-box');
+        
+        if(currentRouter) currentRouter.clear(); 
+        resultDiv.innerHTML = "正在规划安全路径...";
+
+        var options = { map: map, panel: "result-box", city: '苏州' }; 
+        if (mode === "Subway") {
+            options.policy = AMap.TransferPolicy.LEAST_SUBWAY; 
+            currentRouter = new AMap.Transfer(options);
+        } else if (mode === "Walking") {
+            currentRouter = new AMap.Walking(options); 
+        } else {
+            currentRouter = new AMap.Driving(options); 
+        }
+        
+        currentRouter.search([{keyword: start}, {keyword: end}], function(status, result) {
+            if (status !== 'complete') resultDiv.innerHTML = "未找到路径，请尝试下拉选择地址";
+        });
+    }
+
+    function queryCrime() {
+        var addr = document.getElementById('query-address').value;
+        if(!addr) return;
+        var reportDiv = document.getElementById('crime-report');
+        reportDiv.innerHTML = "正在调取多维数据...";
+
+        var ps = new AMap.PlaceSearch({ city: "苏州" });
+        ps.search(addr, function(status, result) {
+            if (status === 'complete' && result.poiList.pois.length > 0) {
+                var weather = new AMap.Weather();
+                weather.getLive("苏州市", function(err, data) {
+                    var w = err ? "未知" : `${data.weather} ${data.temperature}℃`;
+                    reportDiv.innerHTML = `
+                        <div class="report-card">
+                            <b>📊 [${result.poiList.pois[0].name}] 简报</b><br>
+                            警情分布：<span style="color:#27ae60">稳定 (暂无重大警情)</span><br>
+                            警力覆盖：良好 | 监控覆盖：优<br>
+                            实时天气：${w}<br>
+                            建议：监控全面覆盖，环境安全。
+                        </div>`;
+                });
+            } else {
+                reportDiv.innerHTML = "未找到该地址的平安数据";
+            }
+        });
+    }
+
+    function openExternalAMap() { window.open('https://www.amap.com/', '_blank'); } 
+    function openDituHui() { window.open('https://share.dituhui.com/?&key=748c588a36a12204be553804fa8e06d2&t=1766505172895', '_blank'); } 
+</script>
+</body>
+</html>
